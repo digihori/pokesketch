@@ -3,6 +3,7 @@
 const CELL_WIDTH = 5;
 const PITCH = CELL_WIDTH + 1;
 const CELL_HEIGHT = 7;
+const ROW_PITCH = CELL_HEIGHT + 1;
 const LAYOUTS = {
   "16x1": { cells: 16, rows: 1 },
   "24x1": { cells: 24, rows: 1 },
@@ -10,12 +11,13 @@ const LAYOUTS = {
 };
 const DEFAULT_LAYOUT = "16x1";
 const MAX_WIDTH = 24 * PITCH - 1;
-const MAX_HEIGHT = 2 * CELL_HEIGHT;
+const MAX_HEIGHT = lcdHeight(2);
 const FRAME_LIMIT = 10;
 const FRAME_INTERVAL = 300;
 const EDIT_CELLS = 4;
 const EDIT_WIDTH = EDIT_CELLS * PITCH - 1;
 const STORAGE_KEY = "pokecom-lcd-workshop-v1";
+const PROJECT_VERSION = 2;
 const DIRECTIONS = {
   up: [0, -1],
   down: [0, 1],
@@ -81,6 +83,7 @@ function pattern(rows) {
 
 function initialProject() {
   return {
+    version: PROJECT_VERSION,
     sprites: [
       { id: 1, name: "プレイヤー", visible: true, x: 6, y: 1, dots: pattern([
         ".###.",
@@ -111,15 +114,20 @@ function integerIn(value, min, max) {
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
+function lcdHeight(rows) {
+  return (rows - 1) * ROW_PITCH + CELL_HEIGHT;
+}
+
 function validFrame(frame) {
   if (!frame || !Object.hasOwn(LAYOUTS, frame.layout) || !Array.isArray(frame.dots)) return false;
   const { cells, rows } = LAYOUTS[frame.layout];
-  return frame.dots.every(index => integerIn(index, 0, MAX_WIDTH * rows * CELL_HEIGHT - 1)
-    && index % MAX_WIDTH < cells * PITCH - 1 && index % MAX_WIDTH % PITCH !== CELL_WIDTH);
+  return frame.dots.every(index => integerIn(index, 0, MAX_WIDTH * lcdHeight(rows) - 1)
+    && index % MAX_WIDTH < cells * PITCH - 1 && index % MAX_WIDTH % PITCH !== CELL_WIDTH
+    && Math.floor(index / MAX_WIDTH) % ROW_PITCH !== CELL_HEIGHT);
 }
 
 function validProject(data) {
-  if (!data || !Array.isArray(data.sprites) || data.sprites.length === 0) return false;
+  if (!data || data.version !== PROJECT_VERSION || !Array.isArray(data.sprites) || data.sprites.length === 0) return false;
   if (!Object.hasOwn(LAYOUTS, data.layout)) return false;
   const { cells, rows } = LAYOUTS[data.layout];
   const ids = new Set();
@@ -143,16 +151,37 @@ function validProject(data) {
     && (data.mode === "step" || data.mode === "hold");
 }
 
+function migrateProject(data) {
+  if (!data || Object.hasOwn(data, "version") || !Array.isArray(data.sprites)) return data;
+  if (!Object.hasOwn(data, "layout")) {
+    data.layout = DEFAULT_LAYOUT;
+    data.row = 0;
+    data.loop = true;
+    data.frames = [];
+    data.sprites = data.sprites.map(sprite => ({ ...sprite, visible: true }));
+  }
+
+  // Older saves stored the LCD rows back to back. Preserve each dot's visible line and position.
+  for (const sprite of data.sprites) {
+    const oldY = sprite.y;
+    const newY = oldY < CELL_HEIGHT ? oldY : oldY + 1;
+    sprite.dots = sprite.dots.map(([x, y]) => {
+      const absoluteY = oldY + y;
+      const migratedY = absoluteY < CELL_HEIGHT ? absoluteY : absoluteY + 1;
+      return [x, migratedY - newY];
+    });
+    sprite.y = newY;
+  }
+  for (const frame of data.frames) {
+    frame.dots = frame.dots.map(index => index < CELL_HEIGHT * MAX_WIDTH ? index : index + MAX_WIDTH);
+  }
+  data.version = PROJECT_VERSION;
+  return data;
+}
+
 function loadProject() {
   try {
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (stored && !Object.hasOwn(stored, "layout") && Array.isArray(stored.sprites)) {
-      stored.layout = DEFAULT_LAYOUT;
-      stored.row = 0;
-      stored.loop = true;
-      stored.frames = [];
-      stored.sprites = stored.sprites.map(sprite => ({ ...sprite, visible: true }));
-    }
+    const stored = migrateProject(JSON.parse(localStorage.getItem(STORAGE_KEY)));
     if (validProject(stored)) return stored;
   } catch {
     // The editor remains usable when browser storage is unavailable.
@@ -231,7 +260,7 @@ function buildPreview(layout) {
           const pixel = document.createElement("span");
           pixel.className = "preview-pixel";
           pixel.setAttribute("aria-hidden", "true");
-          previewPixels[(row * CELL_HEIGHT + y) * MAX_WIDTH + cell * PITCH + x] = pixel;
+          previewPixels[(row * ROW_PITCH + y) * MAX_WIDTH + cell * PITCH + x] = pixel;
           button.append(pixel);
         }
       }
@@ -269,7 +298,7 @@ function buildEditor() {
       pixel.type = "button";
       pixel.className = "pixel";
       pixel.addEventListener("focus", () => setEditorCursor(index));
-      pixel.addEventListener("click", () => toggleDot(project.start * PITCH + x, project.row * CELL_HEIGHT + y));
+      pixel.addEventListener("click", () => toggleDot(project.start * PITCH + x, project.row * ROW_PITCH + y));
       editorPixels[index] = pixel;
       editor.append(pixel);
     }
@@ -332,7 +361,7 @@ function render() {
   editorPixels.forEach((pixel, index) => {
     const x = index % EDIT_WIDTH;
     const y = Math.floor(index / EDIT_WIDTH);
-    const flag = occupancy[(project.row * CELL_HEIGHT + y) * MAX_WIDTH + project.start * PITCH + x];
+    const flag = occupancy[(project.row * ROW_PITCH + y) * MAX_WIDTH + project.start * PITCH + x];
     if (flag & 1) columnMasks[x] |= 1 << y;
     pixel.setAttribute("aria-pressed", Boolean(flag & 1));
     pixel.toggleAttribute("data-other", Boolean(flag & 2));
@@ -409,8 +438,8 @@ function revealSprite(sprite) {
   } else if (lastCell > end && lastCell - firstCell < EDIT_CELLS) {
     project.start = lastCell - EDIT_CELLS + 1;
   }
-  const top = Math.floor(sprite.y / CELL_HEIGHT);
-  const bottom = Math.floor((sprite.y + maxDy) / CELL_HEIGHT);
+  const top = Math.floor(sprite.y / ROW_PITCH);
+  const bottom = Math.floor((sprite.y + maxDy) / ROW_PITCH);
   if (project.row < top || project.row > bottom) project.row = top;
   clampRange();
 }
@@ -450,7 +479,7 @@ function move(direction, moving) {
   const [maxX, maxY] = spriteExtent(sprite);
   // After shrinking the LCD, allow clipped sprites to move back into view.
   const right = Math.max(sprite.x, cells * PITCH - 2 - maxX);
-  const bottom = Math.max(sprite.y, rows * CELL_HEIGHT - 1 - maxY);
+  const bottom = Math.max(sprite.y, lcdHeight(rows) - 1 - maxY);
   if (!integerIn(x, 0, right) || !integerIn(y, 0, bottom)) return;
   if (!moving.changed) {
     remember();
@@ -583,12 +612,12 @@ function captureScene() {
   const occupancy = sceneDots();
   const mask = selectedSprite().visible ? 3 : 2;
   const dots = [];
-  for (let y = 0; y < rows * CELL_HEIGHT; y++) {
-    for (let cell = 0; cell < cells; cell++) {
-      for (let dx = 0; dx < CELL_WIDTH; dx++) {
-        const index = y * MAX_WIDTH + cell * PITCH + dx;
-        if (occupancy[index] & mask) dots.push(index);
-      }
+  for (let y = 0; y < lcdHeight(rows); y++) {
+    if (y % ROW_PITCH === CELL_HEIGHT) continue;
+    for (let x = 0; x < cells * PITCH - 1; x++) {
+      if (x % PITCH === CELL_WIDTH) continue;
+      const index = y * MAX_WIDTH + x;
+      if (occupancy[index] & mask) dots.push(index);
     }
   }
   return { layout: project.layout, dots };
@@ -729,7 +758,7 @@ document.querySelector("#add").addEventListener("click", () => {
     name: "キャラ " + id,
     visible: true,
     x: project.start * PITCH,
-    y: project.row * CELL_HEIGHT,
+    y: project.row * ROW_PITCH,
     dots: [],
   });
   project.selectedId = id;
