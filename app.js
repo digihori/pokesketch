@@ -17,7 +17,7 @@ const FRAME_INTERVAL = 300;
 const EDIT_CELLS = 4;
 const EDIT_WIDTH = EDIT_CELLS * PITCH - 1;
 const STORAGE_KEY = "pokecom-lcd-workshop-v1";
-const PROJECT_VERSION = 2;
+const PROJECT_VERSION = 3;
 const DIRECTIONS = {
   up: [0, -1],
   down: [0, 1],
@@ -120,6 +120,18 @@ function lcdHeight(rows) {
   return (rows - 1) * ROW_PITCH + CELL_HEIGHT;
 }
 
+function compactCoordinate(coordinate, pitch) {
+  return coordinate - Math.floor(coordinate / pitch);
+}
+
+function movementCoordinate(coordinate, pitch) {
+  return project.includeGaps ? coordinate : compactCoordinate(coordinate, pitch);
+}
+
+function lcdCoordinate(coordinate, pitch) {
+  return project.includeGaps ? coordinate : coordinate + Math.floor(coordinate / (pitch - 1));
+}
+
 function validFrame(frame) {
   if (!frame || !Object.hasOwn(LAYOUTS, frame.layout) || !Array.isArray(frame.dots)) return false;
   const { cells, rows } = LAYOUTS[frame.layout];
@@ -139,8 +151,8 @@ function validProject(data) {
       || !integerIn(sprite.x, 0, MAX_WIDTH - 1)
       || !integerIn(sprite.y, 0, MAX_HEIGHT - 1) || !Array.isArray(sprite.dots)
       || !sprite.dots.every(dot => Array.isArray(dot) && dot.length === 2
-        && integerIn(dot[0], 0, MAX_WIDTH - 1 - sprite.x)
-        && integerIn(dot[1], 0, MAX_HEIGHT - 1 - sprite.y))) return false;
+        && integerIn(dot[0], 0, Number.MAX_SAFE_INTEGER - MAX_WIDTH)
+        && integerIn(dot[1], 0, Number.MAX_SAFE_INTEGER - MAX_HEIGHT))) return false;
     ids.add(sprite.id);
   }
   return ids.has(data.selectedId)
@@ -154,8 +166,7 @@ function validProject(data) {
     && typeof data.includeGaps === "boolean";
 }
 
-function migrateProject(data) {
-  if (!data || Object.hasOwn(data, "version") || !Array.isArray(data.sprites)) return data;
+function migrateRows(data) {
   if (!Object.hasOwn(data, "layout")) {
     data.layout = DEFAULT_LAYOUT;
     data.row = 0;
@@ -178,6 +189,33 @@ function migrateProject(data) {
   for (const frame of data.frames) {
     frame.dots = frame.dots.map(index => index < CELL_HEIGHT * MAX_WIDTH ? index : index + MAX_WIDTH);
   }
+}
+
+function compactLegacyOffsets(sprite, axis, origin, pitch) {
+  // Keep gaps that actually contain a saved dot so no two saved dots merge.
+  const occupiedGaps = [...new Set(sprite.dots.map(dot => origin + dot[axis])
+    .filter(coordinate => (coordinate + 1) % pitch === 0))];
+  const start = compactCoordinate(origin, pitch);
+  return sprite.dots.map(dot => {
+    const coordinate = origin + dot[axis];
+    return compactCoordinate(coordinate, pitch) - start
+      + occupiedGaps.filter(gap => gap < coordinate).length;
+  });
+}
+
+function migrateProject(data) {
+  if (!data || !Array.isArray(data.sprites)) return data;
+  if (!Object.hasOwn(data, "version")) migrateRows(data);
+  else if (data.version !== 2) return data;
+
+  if (!Object.hasOwn(data, "includeGaps")) data.includeGaps = false;
+  if (!data.includeGaps) {
+    for (const sprite of data.sprites) {
+      const xs = compactLegacyOffsets(sprite, 0, sprite.x, PITCH);
+      const ys = compactLegacyOffsets(sprite, 1, sprite.y, ROW_PITCH);
+      sprite.dots = xs.map((x, index) => [x, ys[index]]);
+    }
+  }
   data.version = PROJECT_VERSION;
   return data;
 }
@@ -185,7 +223,6 @@ function migrateProject(data) {
 function loadProject() {
   try {
     const stored = migrateProject(JSON.parse(localStorage.getItem(STORAGE_KEY)));
-    if (stored && !Object.hasOwn(stored, "includeGaps")) stored.includeGaps = false;
     if (validProject(stored)) return stored;
   } catch {
     // The editor remains usable when browser storage is unavailable.
@@ -314,8 +351,13 @@ function sceneDots() {
   for (const sprite of project.sprites) {
     const flag = sprite.id === project.selectedId ? 1 : 2;
     if (!sprite.visible && flag === 2) continue;
+    // Project the same sprite shape onto the LCD in either movement mode.
+    const originX = movementCoordinate(sprite.x, PITCH);
+    const originY = movementCoordinate(sprite.y, ROW_PITCH);
     for (const [dx, dy] of sprite.dots) {
-      occupancy[(sprite.y + dy) * MAX_WIDTH + sprite.x + dx] |= flag;
+      const x = lcdCoordinate(originX + dx, PITCH);
+      const y = lcdCoordinate(originY + dy, ROW_PITCH);
+      if (x < MAX_WIDTH && y < MAX_HEIGHT) occupancy[y * MAX_WIDTH + x] |= flag;
     }
   }
   return occupancy;
@@ -434,17 +476,19 @@ function setRange(start, row = project.row) {
 }
 
 function revealSprite(sprite) {
-  const firstCell = Math.floor(sprite.x / PITCH);
+  const x = movementCoordinate(sprite.x, PITCH);
+  const y = movementCoordinate(sprite.y, ROW_PITCH);
+  const firstCell = Math.floor(lcdCoordinate(x, PITCH) / PITCH);
   const [maxDx, maxDy] = spriteExtent(sprite);
-  const lastCell = Math.floor((sprite.x + maxDx) / PITCH);
+  const lastCell = Math.floor(lcdCoordinate(x + maxDx, PITCH) / PITCH);
   const end = project.start + EDIT_CELLS - 1;
   if (firstCell < project.start || firstCell > end) {
     project.start = firstCell;
   } else if (lastCell > end && lastCell - firstCell < EDIT_CELLS) {
     project.start = lastCell - EDIT_CELLS + 1;
   }
-  const top = Math.floor(sprite.y / ROW_PITCH);
-  const bottom = Math.floor((sprite.y + maxDy) / ROW_PITCH);
+  const top = Math.floor(lcdCoordinate(y, ROW_PITCH) / ROW_PITCH);
+  const bottom = Math.floor(lcdCoordinate(y + maxDy, ROW_PITCH) / ROW_PITCH);
   if (project.row < top || project.row > bottom) project.row = top;
   clampRange();
 }
@@ -459,76 +503,47 @@ function spriteExtent(sprite) {
   return [maxX, maxY];
 }
 
-function spriteGeometry(points, emptyX, emptyY) {
-  if (!points.length) return { x: emptyX, y: emptyY, dots: [] };
-  const x = points.reduce((min, [px]) => Math.min(min, px), MAX_WIDTH);
-  const y = points.reduce((min, [, py]) => Math.min(min, py), MAX_HEIGHT);
-  return { x, y, dots: points.map(([px, py]) => [px - x, py - y]) };
-}
-
 function toggleDot(x, y) {
   stopMove();
   remember();
   const sprite = selectedSprite();
-  const points = sprite.dots.map(([dx, dy]) => [sprite.x + dx, sprite.y + dy]);
-  const index = points.findIndex(([px, py]) => px === x && py === y);
-  if (index < 0) points.push([x, y]);
+  const originX = movementCoordinate(sprite.x, PITCH);
+  const originY = movementCoordinate(sprite.y, ROW_PITCH);
+  const px = movementCoordinate(x, PITCH);
+  const py = movementCoordinate(y, ROW_PITCH);
+  const points = sprite.dots.map(([dx, dy]) => [originX + dx, originY + dy]);
+  const index = points.findIndex(([dotX, dotY]) => dotX === px && dotY === py);
+  if (index < 0) points.push([px, py]);
   else points.splice(index, 1);
 
-  Object.assign(sprite, spriteGeometry(points, x, y));
+  const left = points.reduce((min, [dotX]) => Math.min(min, dotX), points.length ? Infinity : px);
+  const top = points.reduce((min, [, dotY]) => Math.min(min, dotY), points.length ? Infinity : py);
+  sprite.x = lcdCoordinate(left, PITCH);
+  sprite.y = lcdCoordinate(top, ROW_PITCH);
+  sprite.dots = points.map(([dotX, dotY]) => [dotX - left, dotY - top]);
   refresh();
-}
-
-function moveOverGaps(sprite, dx, dy, limit) {
-  const axis = dx ? 0 : 1;
-  const step = dx || dy;
-  const pitch = dx ? PITCH : ROW_PITCH;
-  const inGap = coordinate => (coordinate + 1) % pitch === 0;
-  const points = sprite.dots.length
-    ? sprite.dots.map(([x, y]) => [sprite.x + x, sprite.y + y])
-    : [[sprite.x, sprite.y]];
-  // When switching modes with dots already in a gap, reserve visible dots'
-  // destinations first so that returning dots never overwrite them.
-  points.sort((a, b) => Number(inGap(a[axis])) - Number(inGap(b[axis])));
-  const occupied = new Set();
-  for (const point of points) {
-    let destination;
-    do {
-      point[axis] += step;
-      if (inGap(point[axis])) point[axis] += step;
-      if (!integerIn(point[axis], 0, limit)) return null;
-      destination = point[1] * MAX_WIDTH + point[0];
-    } while (occupied.has(destination));
-    occupied.add(destination);
-  }
-  const [x, y] = points[0];
-  return spriteGeometry(sprite.dots.length ? points : [], x, y);
 }
 
 function move(direction, moving) {
   if (activeFrame !== null) return;
   const sprite = selectedSprite();
   const [dx, dy] = DIRECTIONS[direction];
-  const x = sprite.x + dx;
-  const y = sprite.y + dy;
+  const originX = movementCoordinate(sprite.x, PITCH);
+  const originY = movementCoordinate(sprite.y, ROW_PITCH);
+  const x = originX + dx;
+  const y = originY + dy;
   const { cells, rows } = LAYOUTS[project.layout];
   const [maxX, maxY] = spriteExtent(sprite);
-  // After shrinking the LCD, allow clipped sprites to move back into view.
-  const right = Math.max(sprite.x, cells * PITCH - 2 - maxX);
-  const bottom = Math.max(sprite.y, lcdHeight(rows) - 1 - maxY);
-  let geometry;
-  if (!project.includeGaps) {
-    geometry = moveOverGaps(sprite, dx, dy, dx ? right + maxX : bottom + maxY);
-    if (!geometry) return;
-  } else {
-    if (!integerIn(x, 0, right) || !integerIn(y, 0, bottom)) return;
-    geometry = { x, y };
-  }
+  // Let a sprite clipped by the LCD edge move back into view.
+  const right = Math.max(originX, movementCoordinate(cells * PITCH - 2, PITCH) - maxX);
+  const bottom = Math.max(originY, movementCoordinate(lcdHeight(rows) - 1, ROW_PITCH) - maxY);
+  if (!integerIn(x, 0, right) || !integerIn(y, 0, bottom)) return;
   if (!moving.changed) {
     remember();
     moving.changed = true;
   }
-  Object.assign(sprite, geometry);
+  if (dx) sprite.x = lcdCoordinate(x, PITCH);
+  if (dy) sprite.y = lcdCoordinate(y, ROW_PITCH);
   revealSprite(sprite);
   refresh();
 }
