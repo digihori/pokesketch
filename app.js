@@ -50,6 +50,7 @@ const spriteVisible = document.querySelector("#sprite-visible");
 const removeButton = document.querySelector("#remove");
 const saveStatus = document.querySelector("#save-status");
 const moveHint = document.querySelector("#move-hint");
+const includeGaps = document.querySelector("#include-gaps");
 const modeInputs = [...document.querySelectorAll('input[name="move-mode"]')];
 const recordButton = document.querySelector("#record-frame");
 const playButton = document.querySelector("#play-frames");
@@ -105,6 +106,7 @@ function initialProject() {
     row: 0,
     layout: DEFAULT_LAYOUT,
     mode: "step",
+    includeGaps: false,
     frames: [],
     loop: true,
   };
@@ -148,7 +150,8 @@ function validProject(data) {
     && integerIn(data.row, 0, rows - 1)
     && Array.isArray(data.frames) && data.frames.length <= FRAME_LIMIT
     && data.frames.every(validFrame) && typeof data.loop === "boolean"
-    && (data.mode === "step" || data.mode === "hold");
+    && (data.mode === "step" || data.mode === "hold")
+    && typeof data.includeGaps === "boolean";
 }
 
 function migrateProject(data) {
@@ -182,6 +185,7 @@ function migrateProject(data) {
 function loadProject() {
   try {
     const stored = migrateProject(JSON.parse(localStorage.getItem(STORAGE_KEY)));
+    if (stored && !Object.hasOwn(stored, "includeGaps")) stored.includeGaps = false;
     if (validProject(stored)) return stored;
   } catch {
     // The editor remains usable when browser storage is unavailable.
@@ -400,6 +404,7 @@ function render() {
   removeButton.disabled = project.sprites.length <= 1;
   undoButton.disabled = undoStack.length === 0;
   modeInputs.forEach(input => { input.checked = input.value === project.mode; });
+  includeGaps.checked = project.includeGaps;
   moveHint.textContent = project.mode === "hold" ? "押している間だけ連続移動" : "押すたびに1ドット移動";
 }
 
@@ -454,6 +459,13 @@ function spriteExtent(sprite) {
   return [maxX, maxY];
 }
 
+function spriteGeometry(points, emptyX, emptyY) {
+  if (!points.length) return { x: emptyX, y: emptyY, dots: [] };
+  const x = points.reduce((min, [px]) => Math.min(min, px), MAX_WIDTH);
+  const y = points.reduce((min, [, py]) => Math.min(min, py), MAX_HEIGHT);
+  return { x, y, dots: points.map(([px, py]) => [px - x, py - y]) };
+}
+
 function toggleDot(x, y) {
   stopMove();
   remember();
@@ -463,10 +475,34 @@ function toggleDot(x, y) {
   if (index < 0) points.push([x, y]);
   else points.splice(index, 1);
 
-  sprite.x = points.reduce((min, [px]) => Math.min(min, px), points.length ? MAX_WIDTH : x);
-  sprite.y = points.reduce((min, [, py]) => Math.min(min, py), points.length ? MAX_HEIGHT : y);
-  sprite.dots = points.map(([px, py]) => [px - sprite.x, py - sprite.y]);
+  Object.assign(sprite, spriteGeometry(points, x, y));
   refresh();
+}
+
+function moveOverGaps(sprite, dx, dy, limit) {
+  const axis = dx ? 0 : 1;
+  const step = dx || dy;
+  const pitch = dx ? PITCH : ROW_PITCH;
+  const inGap = coordinate => (coordinate + 1) % pitch === 0;
+  const points = sprite.dots.length
+    ? sprite.dots.map(([x, y]) => [sprite.x + x, sprite.y + y])
+    : [[sprite.x, sprite.y]];
+  // When switching modes with dots already in a gap, reserve visible dots'
+  // destinations first so that returning dots never overwrite them.
+  points.sort((a, b) => Number(inGap(a[axis])) - Number(inGap(b[axis])));
+  const occupied = new Set();
+  for (const point of points) {
+    let destination;
+    do {
+      point[axis] += step;
+      if (inGap(point[axis])) point[axis] += step;
+      if (!integerIn(point[axis], 0, limit)) return null;
+      destination = point[1] * MAX_WIDTH + point[0];
+    } while (occupied.has(destination));
+    occupied.add(destination);
+  }
+  const [x, y] = points[0];
+  return spriteGeometry(sprite.dots.length ? points : [], x, y);
 }
 
 function move(direction, moving) {
@@ -480,13 +516,19 @@ function move(direction, moving) {
   // After shrinking the LCD, allow clipped sprites to move back into view.
   const right = Math.max(sprite.x, cells * PITCH - 2 - maxX);
   const bottom = Math.max(sprite.y, lcdHeight(rows) - 1 - maxY);
-  if (!integerIn(x, 0, right) || !integerIn(y, 0, bottom)) return;
+  let geometry;
+  if (!project.includeGaps) {
+    geometry = moveOverGaps(sprite, dx, dy, dx ? right + maxX : bottom + maxY);
+    if (!geometry) return;
+  } else {
+    if (!integerIn(x, 0, right) || !integerIn(y, 0, bottom)) return;
+    geometry = { x, y };
+  }
   if (!moving.changed) {
     remember();
     moving.changed = true;
   }
-  sprite.x = x;
-  sprite.y = y;
+  Object.assign(sprite, geometry);
   revealSprite(sprite);
   refresh();
 }
@@ -783,6 +825,12 @@ for (const input of modeInputs) {
     refresh();
   });
 }
+
+includeGaps.addEventListener("change", () => {
+  stopMove();
+  project.includeGaps = includeGaps.checked;
+  refresh();
+});
 
 const moveButtons = {};
 for (const button of document.querySelectorAll("[data-direction]")) {

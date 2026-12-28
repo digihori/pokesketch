@@ -277,6 +277,39 @@ select {
 .segmented label:has(:checked) { background: #fff; color: #2f553c; font-weight: 700; box-shadow: 0 1px 3px #23322020; }
 .segmented label:has(:focus-visible) { outline: 2px solid var(--accent); }
 .segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.gap-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 32px;
+  margin-top: 6px;
+  color: #3f4d40;
+  font-size: .76rem;
+  cursor: pointer;
+}
+.gap-switch input {
+  appearance: none;
+  position: relative;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid #879581;
+  border-radius: 12px;
+  background: #e5ebdc;
+  cursor: inherit;
+}
+.gap-switch input::before {
+  content: "";
+  position: absolute;
+  inset: 2px auto auto 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #596856;
+}
+.gap-switch input:checked { background: var(--accent); border-color: var(--accent); }
+.gap-switch input:checked::before { transform: translateX(14px); background: #fff; }
 .d-pad {
   display: grid;
   grid-template-columns: repeat(3, 45px);
