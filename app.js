@@ -178,6 +178,14 @@ function selectedSprite() {
   return project.sprites.find(sprite => sprite.id === project.selectedId);
 }
 
+function cellNumber(index) {
+  return String(index).padStart(2, "0");
+}
+
+function cellRange(start) {
+  return cellNumber(start) + "〜" + cellNumber(start + EDIT_CELLS - 1);
+}
+
 function buildPreview(layout) {
   const { cells, rows } = LAYOUTS[layout];
   previewLayout = layout;
@@ -206,8 +214,7 @@ function buildPreview(layout) {
       button.className = "preview-cell";
       button.style.setProperty("--column", cell * 2 + 1);
       const start = Math.min(cell, cells - EDIT_CELLS);
-      button.setAttribute("aria-label", (row + 1) + "行目、" + (start + 1) + "〜"
-        + (start + EDIT_CELLS) + "桁目を拡大");
+      button.setAttribute("aria-label", (row + 1) + "行目、桁番号" + cellRange(start) + "を拡大");
       button.addEventListener("click", () => setRange(cell, row));
       previewCells.push(button);
       grid.append(button);
@@ -215,7 +222,7 @@ function buildPreview(layout) {
       const number = document.createElement("span");
       number.className = "preview-number";
       number.style.setProperty("--column", cell * 2 + 1);
-      number.textContent = String(cell + 1).padStart(2, "0");
+      number.textContent = cellNumber(cell);
       previewNumbers.push(number);
       scale.append(number);
 
@@ -314,12 +321,12 @@ function render() {
   renderPreview(occupancy);
   renderFrameControls();
   const { cells, rows } = LAYOUTS[project.layout];
-  rangeLabel.value = (project.start + 1) + "–" + (project.start + EDIT_CELLS) + "桁";
+  rangeLabel.value = cellRange(project.start);
   prevButton.disabled = project.start === 0;
   nextButton.disabled = project.start === cells - EDIT_CELLS;
   editorLineControl.hidden = rows === 1;
   editorLine.value = project.row;
-  editorLabels.forEach((label, index) => { label.textContent = project.start + index + 1; });
+  editorLabels.forEach((label, index) => { label.textContent = cellNumber(project.start + index); });
 
   const columnMasks = new Uint8Array(EDIT_WIDTH);
   editorPixels.forEach((pixel, index) => {
@@ -329,8 +336,8 @@ function render() {
     if (flag & 1) columnMasks[x] |= 1 << y;
     pixel.setAttribute("aria-pressed", Boolean(flag & 1));
     pixel.toggleAttribute("data-other", Boolean(flag & 2));
-    const cell = project.start + Math.floor(x / PITCH) + 1;
-    pixel.setAttribute("aria-label", cell + "桁目、列" + (x % PITCH + 1) + "、行" + (y + 1));
+    const cell = project.start + Math.floor(x / PITCH);
+    pixel.setAttribute("aria-label", "桁番号" + cellNumber(cell) + "、列" + (x % PITCH + 1) + "、行" + (y + 1));
     pixel.tabIndex = index === editorCursor ? 0 : -1;
   });
   const hexValues = [];
