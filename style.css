@@ -26,6 +26,8 @@ h1, h2, p { margin: 0; }
 h2 { font-size: 1rem; letter-spacing: .025em; }
 
 .workbench { width: min(1080px, calc(100% - 64px)); margin: 0 auto; padding: 48px 0; }
+.site-footer { margin-top: 18px; text-align: right; color: var(--muted); font-size: .72rem; }
+#app-version { font-family: var(--mono); }
 .masthead, .preview-header, .panel-header, .editor-controls {
   display: flex;
   justify-content: space-between;

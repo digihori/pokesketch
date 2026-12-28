@@ -9,6 +9,7 @@ const [html, script, styles] = await Promise.all(
 const version = createHash("sha256").update(html).update(script).update(styles).digest("hex").slice(0, 16);
 const index = html
   .replace('name="pokesketch-version" content=""', 'name="pokesketch-version" content="' + version + '"')
+  .replace('<span id="app-version">開発版</span>', '<span id="app-version">' + version + '</span>')
   .replace('href="style.css"', 'href="style.css?v=' + version + '"')
   .replace('src="app.js"', 'src="app.js?v=' + version + '"');
 
