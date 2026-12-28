@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 
-const releaseVersion = "v1.0.0";
+const releaseVersion = "v1.0.1";
 const root = new URL("../", import.meta.url);
 const dist = new URL("dist/", root);
 const [html, script, styles] = await Promise.all(
