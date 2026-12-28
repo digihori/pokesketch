@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eeede6">
+  <title>ポケスケッチ</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="workbench">
+    <header class="masthead">
+      <div>
+        <p class="eyebrow"><span class="brand-dot"></span> POCKET COMPUTER LAB</p>
+        <h1>ポケスケッチ</h1>
+        <p class="intro">LCDに描いて、キャラを動かす。</p>
+      </div>
+      <output id="save-status" class="save-status" role="status">保存を確認中</output>
+    </header>
+
+    <section class="preview" aria-labelledby="preview-title">
+      <div class="preview-header">
+        <div class="preview-heading">
+          <h2 id="preview-title">LCDプレビュー</h2>
+          <p id="preview-state" class="preview-state" data-view="editing">編集中</p>
+        </div>
+        <label class="layout-control">LCD形式
+          <select id="lcd-layout">
+            <option value="16x1">16桁 × 1行</option>
+            <option value="24x1">24桁 × 1行</option>
+            <option value="24x2">24桁 × 2行</option>
+          </select>
+        </label>
+      </div>
+      <div id="preview-lcd" class="lcd" role="group" aria-label="LCD全体"></div>
+      <div class="frame-controls" aria-label="画面の記録・再生" role="group">
+        <button id="record-frame" class="button" type="button">画面を記録</button>
+        <button id="play-frames" class="button" type="button">再生</button>
+        <button id="stop-frames" class="button return-button" type="button" hidden>編集画面に戻る</button>
+        <label class="loop-control"><input id="loop-frames" type="checkbox" checked>ループ</label>
+        <output id="frame-count" class="frame-count"></output>
+      </div>
+      <div id="frame-strip" class="frame-strip" hidden>
+        <div id="frame-list" class="frame-list" role="group" aria-label="記録した画面"></div>
+        <div class="frame-actions">
+          <button id="remove-frame" class="button" type="button" hidden>この記録を削除</button>
+          <button id="clear-frames" class="button" type="button">記録を全消去</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="workspace" class="workspace">
+      <section class="panel editor" aria-labelledby="editor-title">
+        <div class="panel-header">
+          <h2 id="editor-title">拡大ドット編集</h2>
+          <button id="undo" class="button quiet" type="button" disabled>元に戻す</button>
+        </div>
+        <div class="editor-controls">
+          <div class="range-control" aria-label="編集範囲">
+            <button id="range-prev" class="button" type="button" aria-label="編集範囲を左へ">‹</button>
+            <output id="range-label" for="range-prev range-next"></output>
+            <button id="range-next" class="button" type="button" aria-label="編集範囲を右へ">›</button>
+          </div>
+          <label id="editor-line-control" class="editor-line-control" hidden>編集する行
+            <select id="editor-line">
+              <option value="0">1行目</option>
+              <option value="1">2行目</option>
+            </select>
+          </label>
+        </div>
+        <div class="edit-surface">
+          <div id="editor-scale" class="editor-scale" aria-hidden="true"></div>
+          <div id="editor-grid" class="editor-grid" role="group" aria-label="拡大ドット。矢印キーでドットを選び、スペースキーで点灯・消灯"></div>
+          <div id="column-values" class="column-values" role="group" aria-label="選択中のキャラの列データ（16進、上から bit 0〜6）"></div>
+        </div>
+        <div class="legend">
+          <span><i class="swatch active-swatch"></i>選択中のキャラ</span>
+          <span><i class="swatch other-swatch"></i>ほかのキャラ</span>
+          <span><i class="swatch gap-swatch"></i>桁間（点灯不可）</span>
+        </div>
+        <fieldset class="copy-fields">
+          <legend>コピー用データ</legend>
+          <label for="copy-amp">16進（&amp;）</label>
+          <textarea id="copy-amp" rows="2" readonly spellcheck="false"></textarea>
+          <label for="copy-hex">16進（0x）</label>
+          <textarea id="copy-hex" rows="2" readonly spellcheck="false"></textarea>
+          <label for="copy-decimal">10進</label>
+          <textarea id="copy-decimal" rows="2" readonly spellcheck="false"></textarea>
+        </fieldset>
+      </section>
+
+      <aside class="panel control-panel" aria-labelledby="control-title">
+        <div class="panel-header">
+          <h2 id="control-title">キャラ操作</h2>
+          <button id="add" class="button accent" type="button">＋ 追加</button>
+        </div>
+        <label class="field-label" for="sprite-select">編集・移動するキャラ</label>
+        <div class="select-row">
+          <select id="sprite-select"></select>
+          <button id="remove" class="button quiet" type="button">削除</button>
+        </div>
+        <label class="visibility-control"><input id="sprite-visible" type="checkbox" checked>LCDに表示する</label>
+        <fieldset class="move-options">
+          <legend class="field-label">移動モード</legend>
+          <div class="segmented">
+            <label><input type="radio" name="move-mode" value="step">1ドット</label>
+            <label><input type="radio" name="move-mode" value="hold">連続</label>
+          </div>
+        </fieldset>
+        <div class="d-pad" aria-label="移動方向">
+          <button type="button" data-direction="up" aria-label="上へ移動">↑</button>
+          <button type="button" data-direction="left" aria-label="左へ移動">←</button>
+          <span class="d-pad-center" aria-hidden="true"></span>
+          <button type="button" data-direction="right" aria-label="右へ移動">→</button>
+          <button type="button" data-direction="down" aria-label="下へ移動">↓</button>
+        </div>
+        <p id="move-hint" class="move-hint"></p>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
