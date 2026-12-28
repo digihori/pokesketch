@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#eeede6">
+  <meta name="pokesketch-version" content="">
   <title>ポケスケッチ</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="app.js"></script>
@@ -18,6 +19,11 @@
       </div>
       <output id="save-status" class="save-status" role="status">保存を確認中</output>
     </header>
+
+    <div id="update-notice" class="update-notice" hidden>
+      <p role="status">新しいバージョンがあります。</p>
+      <button id="reload-app" class="button accent" type="button">ページを更新</button>
+    </div>
 
     <section class="preview" aria-labelledby="preview-title">
       <div class="preview-header">

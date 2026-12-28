@@ -58,6 +58,21 @@ h1 { margin: 8px 0 6px; font-size: clamp(1.65rem, 4vw, 2.55rem); letter-spacing:
   vertical-align: 1px;
 }
 
+.update-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border: 1px solid #c5d4be;
+  border-radius: 8px;
+  background: #e2e9da;
+  color: #2f4936;
+  font-size: .85rem;
+}
+
 .preview {
   border: 1px solid #263229;
   border-radius: 17px;

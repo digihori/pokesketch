@@ -14,6 +14,7 @@ const MAX_WIDTH = 24 * PITCH - 1;
 const MAX_HEIGHT = lcdHeight(2);
 const FRAME_LIMIT = 10;
 const FRAME_INTERVAL = 300;
+const UPDATE_INTERVAL = 60_000;
 const EDIT_CELLS = 4;
 const EDIT_WIDTH = EDIT_CELLS * PITCH - 1;
 const STORAGE_KEY = "pokecom-lcd-workshop-v1";
@@ -235,6 +236,41 @@ function save() {
     saveStatus.setAttribute("data-error", "");
   }
   if (saveStatus.textContent !== message) saveStatus.textContent = message;
+}
+
+function watchForUpdates() {
+  const current = document.querySelector('meta[name="pokesketch-version"]')?.content;
+  if (!current) return;
+
+  const notice = document.querySelector("#update-notice");
+  let checking = false;
+  async function checkVersion() {
+    if (document.hidden || checking || !notice.hidden) return;
+    checking = true;
+    try {
+      const response = await fetch("version.json", { cache: "no-store", credentials: "omit" });
+      if (!response.ok) return;
+      const { version } = await response.json();
+      if (typeof version === "string" && /^[a-f0-9]{16}$/.test(version) && version !== current) {
+        notice.hidden = false;
+      }
+    } catch {
+      // Try again on the next check if the site cannot be reached.
+    } finally {
+      checking = false;
+    }
+  }
+
+  document.querySelector("#reload-app").addEventListener("click", () => {
+    if (saveStatus.hasAttribute("data-error")
+      && !window.confirm("作業データを保存できていません。ページを更新しますか？")) return;
+    stopMove();
+    window.location.reload();
+  });
+  window.setInterval(checkVersion, UPDATE_INTERVAL);
+  document.addEventListener("visibilitychange", checkVersion);
+  window.addEventListener("focus", checkVersion);
+  checkVersion();
 }
 
 function selectedSprite() {
@@ -904,3 +940,4 @@ window.addEventListener("blur", () => stopMove());
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stopMove();
 });
+watchForUpdates();
